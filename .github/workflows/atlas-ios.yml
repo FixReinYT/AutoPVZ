@@ -1,0 +1,42 @@
+name: Build ATLAS iOS
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ATLAS/**'
+      - '.github/workflows/atlas-ios.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scheme: Atlas
+            filename: ATLAS
+          - scheme: AtlasAdmin
+            filename: ATLAS-Admin
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        working-directory: ATLAS
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build unsigned device app
+        working-directory: ATLAS
+        run: |
+          xcodebuild -project ATLAS.xcodeproj -scheme ${{ matrix.scheme }} -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package unsigned IPA
+        working-directory: ATLAS
+        run: |
+          mkdir -p Payload
+          cp -R "build/Build/Products/Release-iphoneos/${{ matrix.scheme }}.app" Payload/
+          zip -qry "${{ matrix.filename }}-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.filename }}-unsigned
+          path: ATLAS/${{ matrix.filename }}-unsigned.ipa
+          if-no-files-found: error
