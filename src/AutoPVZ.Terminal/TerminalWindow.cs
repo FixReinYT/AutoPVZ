@@ -155,6 +155,11 @@ public sealed class TerminalWindow : Window
 
     private async Task CheckConnectionAsync()
     {
+        if (string.IsNullOrWhiteSpace(_key.Text))
+        {
+            _status.Text = "Сначала вставь ключ подключения из AutoPVZ Server.";
+            return;
+        }
         try
         {
             var url = _apiUrl.Text.Trim().TrimEnd('/');
