@@ -25,32 +25,32 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Publish Server
+      - name: Create shared output directory
         shell: pwsh
-        run: dotnet publish src/AutoPVZ.Server/AutoPVZ.Server.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/Server
+        run: New-Item -ItemType Directory -Force -Path publish/AutoPVZ | Out-Null
 
-      - name: Publish Admin
+      - name: Publish Server with shared runtime
         shell: pwsh
-        run: dotnet publish src/AutoPVZ.Admin/AutoPVZ.Admin.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/Admin
+        run: dotnet publish src/AutoPVZ.Server/AutoPVZ.Server.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=false -o publish/AutoPVZ
 
-      - name: Publish Terminal
+      - name: Publish Admin with shared runtime
         shell: pwsh
-        run: dotnet publish src/AutoPVZ.Terminal/AutoPVZ.Terminal.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/Terminal
+        run: dotnet publish src/AutoPVZ.Admin/AutoPVZ.Admin.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=false -o publish/AutoPVZ
 
-      - name: Package all three applications
+      - name: Publish Terminal with shared runtime
+        shell: pwsh
+        run: dotnet publish src/AutoPVZ.Terminal/AutoPVZ.Terminal.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:IncludeNativeLibrariesForSelfExtract=false -o publish/AutoPVZ
+
+      - name: Package all three applications and one shared runtime
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item publish/Server dist/AutoPVZ-Server -Recurse
-          Copy-Item publish/Admin dist/AutoPVZ-Admin -Recurse
-          Copy-Item publish/Terminal dist/AutoPVZ-Terminal -Recurse
-          Copy-Item README.md dist/README.txt
-          Compress-Archive -Path dist/AutoPVZ-Server,dist/AutoPVZ-Admin,dist/AutoPVZ-Terminal,dist/README.txt -DestinationPath dist/AutoPVZ-Windows-x64.zip -Force
+          Copy-Item README.md publish/AutoPVZ/README.txt
+          Compress-Archive -Path publish/AutoPVZ/* -DestinationPath publish/AutoPVZ-Windows-x64.zip -Force
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
         with:
           name: AutoPVZ-Windows-x64
-          path: dist/AutoPVZ-Windows-x64.zip
+          path: publish/AutoPVZ-Windows-x64.zip
           if-no-files-found: error
           retention-days: 30
