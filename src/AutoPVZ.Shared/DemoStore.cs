@@ -38,6 +38,11 @@ public sealed class DemoStore
         lock (_gate) return _state.Orders.OrderByDescending(x => x.CreatedAt).ToList();
     }
 
+    public OrderDto? GetLatestOrder()
+    {
+        lock (_gate) return _state.Orders.OrderByDescending(x => x.CreatedAt).FirstOrDefault();
+    }
+
     public IReadOnlyList<EventDto> GetEvents()
     {
         lock (_gate) return _state.Events.OrderByDescending(x => x.Time).Take(150).ToList();
