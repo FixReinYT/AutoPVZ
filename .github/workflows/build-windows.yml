@@ -25,6 +25,10 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Publish Server
+        shell: pwsh
+        run: dotnet publish src/AutoPVZ.Server/AutoPVZ.Server.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/Server
+
       - name: Publish Admin
         shell: pwsh
         run: dotnet publish src/AutoPVZ.Admin/AutoPVZ.Admin.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/Admin
@@ -33,14 +37,15 @@ jobs:
         shell: pwsh
         run: dotnet publish src/AutoPVZ.Terminal/AutoPVZ.Terminal.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/Terminal
 
-      - name: Package both applications
+      - name: Package all three applications
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item publish/Server dist/AutoPVZ-Server -Recurse
           Copy-Item publish/Admin dist/AutoPVZ-Admin -Recurse
           Copy-Item publish/Terminal dist/AutoPVZ-Terminal -Recurse
           Copy-Item README.md dist/README.txt
-          Compress-Archive -Path dist/AutoPVZ-Admin,dist/AutoPVZ-Terminal,dist/README.txt -DestinationPath dist/AutoPVZ-Windows-x64.zip -Force
+          Compress-Archive -Path dist/AutoPVZ-Server,dist/AutoPVZ-Admin,dist/AutoPVZ-Terminal,dist/README.txt -DestinationPath dist/AutoPVZ-Windows-x64.zip -Force
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4
