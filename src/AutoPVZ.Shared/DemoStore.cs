@@ -40,7 +40,24 @@ public sealed class DemoStore
 
     public OrderDto? GetLatestOrder()
     {
-        lock (_gate) return _state.Orders.OrderByDescending(x => x.CreatedAt).FirstOrDefault();
+        lock (_gate)
+        {
+            var waiting = _state.Orders
+                .Where(x => x.Status == "Created")
+                .OrderByDescending(x => x.CreatedAt)
+                .FirstOrDefault();
+
+            if (waiting is not null) return waiting;
+
+            var demo = Create(new CreateOrderRequest(
+                "Демо-заказ: беспроводные наушники",
+                $"BOX-{RandomNumberGenerator.GetInt32(2000, 9999)}",
+                "A-01",
+                false,
+                "После получения"));
+
+            return demo.Order;
+        }
     }
 
     public IReadOnlyList<EventDto> GetEvents()
