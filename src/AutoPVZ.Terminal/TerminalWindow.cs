@@ -69,7 +69,7 @@ public sealed class TerminalWindow : Window
         var body = new StackPanel { Margin = new Thickness(28), VerticalAlignment = VerticalAlignment.Top };
         var connection = new Border { Background = Brushes.White, CornerRadius = new CornerRadius(10), Padding = new Thickness(14), BorderBrush = Brush("#E0E5EE"), BorderThickness = new Thickness(1) };
         var connectionPanel = new StackPanel();
-        connectionPanel.Children.Add(new TextBlock { Text = "Подключение к AutoPVZ Admin", FontWeight = FontWeights.Bold, FontSize = 16, Foreground = Brush("#172238") });
+        connectionPanel.Children.Add(new TextBlock { Text = "Подключение к AutoPVZ Server", FontWeight = FontWeights.Bold, FontSize = 16, Foreground = Brush("#172238") });
         var urlRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
         urlRow.Children.Add(new TextBlock { Text = "Адрес сервера", Width = 110, VerticalAlignment = VerticalAlignment.Center });
         _apiUrl.Width = 300; _apiUrl.Padding = new Thickness(7); urlRow.Children.Add(_apiUrl);
@@ -104,6 +104,24 @@ public sealed class TerminalWindow : Window
         scanButton.HorizontalAlignment = HorizontalAlignment.Stretch;
         scanButton.Click += async (_, _) => await HandleScanAsync();
         scanPanel.Children.Add(scanButton);
+
+        scanPanel.Children.Add(new TextBlock
+        {
+            Text = "Нет сканера? Для теста используй кнопки ниже или просто введи код с клавиатуры.",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Brush("#596579"),
+            Margin = new Thickness(0, 12, 0, 4)
+        });
+        var testButtons = new StackPanel { Orientation = Orientation.Horizontal };
+        var testCustomer = Button("Подставить код покупателя");
+        testCustomer.Click += async (_, _) => await FillDemoCodeAsync(false);
+        var testParcel = Button("Подставить штрихкод посылки");
+        testParcel.Margin = new Thickness(8, 0, 0, 0);
+        testParcel.Click += async (_, _) => await FillDemoCodeAsync(true);
+        testButtons.Children.Add(testCustomer);
+        testButtons.Children.Add(testParcel);
+        scanPanel.Children.Add(testButtons);
+
         _detail.Text = "После проверки кода система запросит выдачу посылки.";
         _detail.TextWrapping = TextWrapping.Wrap;
         _detail.Margin = new Thickness(0, 14, 0, 0);
@@ -142,12 +160,31 @@ public sealed class TerminalWindow : Window
             var url = _apiUrl.Text.Trim().TrimEnd('/');
             using var response = await _http.GetAsync(url + "/api/health");
             response.EnsureSuccessStatusCode();
-            _status.Text = "Связь с AutoPVZ Admin установлена.";
+            await SendAsync<List<OrderDto>>("/api/orders", HttpMethod.Get);
+            _status.Text = "Связь с AutoPVZ Server установлена. Ключ принят.";
             _scan.Focus();
         }
         catch (Exception ex)
         {
             _status.Text = "Нет связи: " + ex.Message;
+        }
+    }
+
+    private async Task FillDemoCodeAsync(bool parcelCode)
+    {
+        try
+        {
+            var order = await SendAsync<OrderDto>("/api/demo/latest", HttpMethod.Get);
+            _scan.Text = parcelCode ? order.ParcelCode : order.CustomerCode;
+            _scan.Focus();
+            _scan.CaretIndex = _scan.Text.Length;
+            _status.Text = parcelCode
+                ? "Тестовый штрихкод посылки подставлен. Нажми «Обработать скан»."
+                : "Тестовый код покупателя подставлен. Нажми «Обработать скан».";
+        }
+        catch (Exception ex)
+        {
+            _status.Text = "Не удалось получить тестовый код: " + ex.Message;
         }
     }
 
