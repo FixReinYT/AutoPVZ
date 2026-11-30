@@ -186,8 +186,12 @@ public sealed class AdminWindow : Window
             var healthUrl = BaseUrl() + "/api/health";
             using var health = await _http.GetAsync(healthUrl);
             health.EnsureSuccessStatusCode();
-            await RefreshDataAsync(true);
-            _connection.Text = "Сервер доступен · подключение проверено";
+            var orders = await SendAsync<List<OrderDto>>("/api/orders", HttpMethod.Get);
+            _orders.ItemsSource = orders;
+            var events = await SendAsync<List<EventDto>>("/api/events", HttpMethod.Get);
+            _events.Text = string.Join(Environment.NewLine,
+                events.Select(e => $"[{e.Time:HH:mm:ss}] [{e.Level}] {e.Message}"));
+            _connection.Text = "Сервер доступен · ключ принят";
             _timer.Start();
         }
         catch (Exception ex)
