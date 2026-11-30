@@ -6,6 +6,7 @@ on:
     paths:
       - 'src/**'
       - 'README.md'
+      - 'AutoPVZ.sln'
       - '.github/workflows/build-windows.yml'
   workflow_dispatch:
 
