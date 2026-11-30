@@ -313,8 +313,17 @@ public sealed class TerminalWindow : Window
     {
         try
         {
-            var order = await SendAsync<OrderDto>("/api/demo/latest", HttpMethod.Get);
-            _scan.Text = parcel ? order.ParcelCode : order.CustomerCode;
+            if (parcel && _current is null)
+            {
+                SetError("Сначала нажми «QR покупателя», чтобы открыть заказ.");
+                return;
+            }
+
+            var code = parcel
+                ? _current!.ParcelCode
+                : (await SendAsync<OrderDto>("/api/demo/latest", HttpMethod.Get)).CustomerCode;
+
+            _scan.Text = code;
             _scan.Focus();
             _scan.CaretIndex = _scan.Text.Length;
             await HandleScanAsync();
