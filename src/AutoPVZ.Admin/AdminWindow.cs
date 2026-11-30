@@ -4,9 +4,11 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
 using AutoPVZ.Shared;
 
 namespace AutoPVZ.Admin;
@@ -650,14 +652,26 @@ public sealed class AdminWindow : Window
 
     private static void AddHover(Button button, string hoverBackground, string pressedBackground)
     {
+        var normalBackground = button.Background;
+        var normalForeground = button.Foreground;
+        var normalBorder = button.BorderBrush;
+        var normalBorderThickness = button.BorderThickness;
+        var normalPadding = button.Padding;
+        var normalFontWeight = button.FontWeight;
+        button.ClearValue(Control.BackgroundProperty);
+        button.ClearValue(Control.ForegroundProperty);
+        button.ClearValue(Control.BorderBrushProperty);
+        button.ClearValue(Control.BorderThicknessProperty);
+        button.ClearValue(Control.PaddingProperty);
+        button.ClearValue(Control.FontWeightProperty);
         var style = new Style(typeof(Button));
-        style.Setters.Add(new Setter(Control.BackgroundProperty, button.Background));
-        style.Setters.Add(new Setter(Control.ForegroundProperty, button.Foreground));
-        style.Setters.Add(new Setter(Control.BorderBrushProperty, button.BorderBrush));
-        style.Setters.Add(new Setter(Control.BorderThicknessProperty, button.BorderThickness));
-        style.Setters.Add(new Setter(Control.PaddingProperty, button.Padding));
-        style.Setters.Add(new Setter(Control.FontWeightProperty, button.FontWeight));
-        style.Setters.Add(new Setter(Control.CursorProperty, Cursors.Hand));
+        style.Setters.Add(new Setter(Control.BackgroundProperty, normalBackground));
+        style.Setters.Add(new Setter(Control.ForegroundProperty, normalForeground));
+        style.Setters.Add(new Setter(Control.BorderBrushProperty, normalBorder));
+        style.Setters.Add(new Setter(Control.BorderThicknessProperty, normalBorderThickness));
+        style.Setters.Add(new Setter(Control.PaddingProperty, normalPadding));
+        style.Setters.Add(new Setter(Control.FontWeightProperty, normalFontWeight));
+        style.Setters.Add(new Setter(FrameworkElement.CursorProperty, Cursors.Hand));
         style.Triggers.Add(new Trigger
         {
             Property = Button.IsMouseOverProperty, Value = true,
