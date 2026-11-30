@@ -1,0 +1,50 @@
+name: Build AutoPVZ for Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'README.md'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish Admin
+        shell: pwsh
+        run: dotnet publish src/AutoPVZ.Admin/AutoPVZ.Admin.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/Admin
+
+      - name: Publish Terminal
+        shell: pwsh
+        run: dotnet publish src/AutoPVZ.Terminal/AutoPVZ.Terminal.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish/Terminal
+
+      - name: Package both applications
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item publish/Admin dist/AutoPVZ-Admin -Recurse
+          Copy-Item publish/Terminal dist/AutoPVZ-Terminal -Recurse
+          Copy-Item README.md dist/README.txt
+          Compress-Archive -Path dist/AutoPVZ-Admin,dist/AutoPVZ-Terminal,dist/README.txt -DestinationPath dist/AutoPVZ-Windows-x64.zip -Force
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: AutoPVZ-Windows-x64
+          path: dist/AutoPVZ-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
