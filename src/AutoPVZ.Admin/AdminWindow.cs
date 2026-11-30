@@ -176,6 +176,11 @@ public sealed class AdminWindow : Window
 
     private async Task ConnectAsync()
     {
+        if (string.IsNullOrWhiteSpace(_key.Text))
+        {
+            _message.Text = "Вставь ключ подключения из окна AutoPVZ Server.";
+            return;
+        }
         try
         {
             var healthUrl = BaseUrl() + "/api/health";
