@@ -577,7 +577,12 @@ public sealed class AdminWindow : Window
                 _warehouseInfo.Text = occupied
                     ? $"Ячейка {cell}: {inCell.Count} активных заказ(а).\n" + string.Join("\n", inCell.Select(o => $"{o.CustomerCode} · {o.ItemName} · {StatusName(o.Status)}"))
                     : $"Ячейка {cell} свободна. Активных заказов нет.";
-                SetFilter(null, cell);
+                _statusFilter = null;
+                _cellFilter = cell;
+                ApplyFilters();
+                _message.Text = occupied
+                    ? $"Выбрана ячейка {cell}. Перейди во вкладку «Очередь заказов», чтобы увидеть её заказы."
+                    : $"Ячейка {cell} свободна.";
             };
             _warehouseGrid.Children.Add(button);
         }
