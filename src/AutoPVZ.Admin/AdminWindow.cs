@@ -1,6 +1,6 @@
-using System.Net;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -12,94 +12,109 @@ namespace AutoPVZ.Admin;
 
 public sealed class AdminWindow : Window
 {
-    private readonly DemoStore _store;
-    private readonly string _key;
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(4) };
+    private readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web);
+    private readonly TextBox _apiUrl = new() { Text = "http://127.0.0.1:5080" };
+    private readonly TextBox _key = new();
     private readonly DataGrid _orders = new();
-    private readonly TextBox _events = new();
-    private readonly TextBox _itemName = new() { Text = "Демо-заказ: наушники" };
+    private readonly TextBox _events = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly TextBox _itemName = new() { Text = "Тестовый заказ: наушники" };
     private readonly TextBox _parcelCode = new() { Text = "BOX-2001" };
     private readonly TextBox _cell = new() { Text = "A-02" };
     private readonly ComboBox _payment = new();
     private readonly CheckBox _oversized = new() { Content = "Крупногабаритный заказ" };
-    private readonly TextBlock _message = new();
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly TextBlock _message = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _connection = new() { Text = "Сервер не подключён" };
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(3) };
+    private bool _refreshBusy;
 
-    public AdminWindow(DemoStore store, string key)
+    public AdminWindow()
     {
-        _store = store;
-        _key = key;
         Title = "AutoPVZ Admin";
-        Width = 1240;
-        Height = 800;
-        MinWidth = 1000;
-        MinHeight = 680;
+        Width = 1280;
+        Height = 820;
+        MinWidth = 1050;
+        MinHeight = 700;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Background = Brush("#F2F4F8");
         Content = BuildUi();
-        _timer.Tick += (_, _) => RefreshData();
-        Loaded += (_, _) => { RefreshData(); _timer.Start(); };
-        Closed += (_, _) => _timer.Stop();
+        _timer.Tick += async (_, _) => await RefreshDataAsync(false);
+        Closed += (_, _) => { _timer.Stop(); _http.Dispose(); };
     }
 
     private UIElement BuildUi()
     {
         var root = new DockPanel();
         var header = new Border { Background = Brush("#172238"), Padding = new Thickness(22) };
-        var head = new StackPanel();
-        head.Children.Add(new TextBlock { Text = "AutoPVZ Admin", FontSize = 27, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
-        head.Children.Add(new TextBlock { Text = "Сервер запущен · http://0.0.0.0:5080", Margin = new Thickness(0, 4, 0, 0), Foreground = Brush("#C8D2E5") });
-        head.Children.Add(new TextBlock { Text = $"Адрес для терминала: http://{GetLanIp()}:5080", Margin = new Thickness(0, 5, 0, 0), Foreground = Brushes.White, FontWeight = FontWeights.SemiBold });
-        var keyRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 5, 0, 0) };
-        keyRow.Children.Add(new TextBlock { Text = $"Ключ подключения: {_key}", Foreground = Brush("#AFC4FF"), FontWeight = FontWeights.Bold, VerticalAlignment = VerticalAlignment.Center });
-        var copy = Button("Копировать ключ");
-        copy.Margin = new Thickness(12, 0, 0, 0);
-        copy.Click += (_, _) => { try { Clipboard.SetText(_key); _message.Text = "Ключ скопирован."; } catch { _message.Text = "Не удалось скопировать ключ."; } };
-        keyRow.Children.Add(copy);
-        head.Children.Add(keyRow);
-        header.Child = head;
+        var headerPanel = new StackPanel();
+        headerPanel.Children.Add(new TextBlock { Text = "AutoPVZ Admin", FontSize = 27, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
+        headerPanel.Children.Add(new TextBlock { Text = "Панель сотрудника · подключается к отдельному AutoPVZ Server", Margin = new Thickness(0, 4, 0, 0), Foreground = Brush("#C8D2E5") });
+        headerPanel.Children.Add(_connection);
+        _connection.Foreground = Brush("#AFC4FF");
+        _connection.Margin = new Thickness(0, 7, 0, 0);
+        header.Child = headerPanel;
         DockPanel.SetDock(header, Dock.Top);
         root.Children.Add(header);
 
         var body = new Grid { Margin = new Thickness(16) };
-        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(350) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(370) });
         body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-        var form = new StackPanel();
-        form.Children.Add(Heading("Создать тестовый заказ"));
-        form.Children.Add(Label("Название товара"));
+        var left = new StackPanel();
+        left.Children.Add(Heading("Подключение к серверу"));
+        left.Children.Add(Label("Адрес сервера"));
+        StyleField(_apiUrl);
+        left.Children.Add(_apiUrl);
+        left.Children.Add(Label("Ключ подключения"));
+        StyleField(_key);
+        left.Children.Add(_key);
+        var connect = Button("Подключиться");
+        connect.Background = Brush("#2858D8");
+        connect.Foreground = Brushes.White;
+        connect.Click += async (_, _) => await ConnectAsync();
+        left.Children.Add(connect);
+        left.Children.Add(new TextBlock
+        {
+            Text = "Сначала запусти AutoPVZ Server. Он покажет адрес и ключ. Скопируй их сюда. Если обе программы на одном ПК, адрес: http://127.0.0.1:5080",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Brush("#596579"),
+            Margin = new Thickness(0, 10, 0, 18)
+        });
+
+        left.Children.Add(Heading("Создать заказ"));
+        left.Children.Add(Label("Название товара"));
         StyleField(_itemName);
-        form.Children.Add(_itemName);
-        form.Children.Add(Label("Штрихкод на коробке"));
+        left.Children.Add(_itemName);
+        left.Children.Add(Label("Штрихкод посылки"));
         StyleField(_parcelCode);
-        form.Children.Add(_parcelCode);
-        form.Children.Add(Label("Ячейка / зона хранения"));
+        left.Children.Add(_parcelCode);
+        left.Children.Add(Label("Ячейка хранения"));
         StyleField(_cell);
-        form.Children.Add(_cell);
-        form.Children.Add(Label("Тип оплаты"));
+        left.Children.Add(_cell);
+        left.Children.Add(Label("Оплата"));
         _payment.Items.Add("После получения");
         _payment.Items.Add("Предоплата");
         _payment.SelectedIndex = 0;
         _payment.Margin = new Thickness(0, 4, 0, 12);
-        form.Children.Add(_payment);
+        left.Children.Add(_payment);
         _oversized.Margin = new Thickness(0, 4, 0, 12);
-        form.Children.Add(_oversized);
+        left.Children.Add(_oversized);
         var create = Button("Создать заказ");
         create.Background = Brush("#2858D8");
         create.Foreground = Brushes.White;
-        create.Click += (_, _) => CreateOrder();
-        form.Children.Add(create);
+        create.Click += async (_, _) => await CreateOrderAsync();
+        left.Children.Add(create);
         _message.Margin = new Thickness(0, 12, 0, 0);
-        _message.TextWrapping = TextWrapping.Wrap;
         _message.Foreground = Brush("#1D4DB7");
-        form.Children.Add(_message);
-        form.Children.Add(new TextBlock
+        left.Children.Add(_message);
+        left.Children.Add(new TextBlock
         {
-            Text = "Демо-коды видны в таблице. Сначала покупатель сканирует APVZ-код, затем сканер на зоне выдачи считывает штрихкод коробки.",
+            Text = "Сканер не нужен: код покупателя и штрихкод можно скопировать из заказа и ввести вручную в терминале.",
             TextWrapping = TextWrapping.Wrap,
             Foreground = Brush("#596579"),
-            Margin = new Thickness(0, 18, 0, 0)
+            Margin = new Thickness(0, 16, 0, 0)
         });
-        var leftCard = Card(form);
+        var leftCard = Card(left);
         leftCard.Margin = new Thickness(0, 0, 12, 0);
         body.Children.Add(leftCard);
 
@@ -107,16 +122,17 @@ public sealed class AdminWindow : Window
         right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star) });
         right.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         ConfigureGrid();
+
         var orderPanel = new DockPanel();
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
         var refresh = Button("Обновить");
-        refresh.Click += (_, _) => RefreshData();
+        refresh.Click += async (_, _) => await RefreshDataAsync(true);
         var confirm = Button("Подтвердить посылку");
         confirm.Margin = new Thickness(8, 0, 0, 0);
-        confirm.Click += (_, _) => ConfirmSelected();
+        confirm.Click += async (_, _) => await ConfirmSelectedAsync();
         var manual = Button("Ручная выдача");
         manual.Margin = new Thickness(8, 0, 0, 0);
-        manual.Click += (_, _) => ManualSelected();
+        manual.Click += async (_, _) => await ManualSelectedAsync();
         actions.Children.Add(refresh);
         actions.Children.Add(confirm);
         actions.Children.Add(manual);
@@ -127,10 +143,6 @@ public sealed class AdminWindow : Window
         Grid.SetRow(orderCard, 0);
         right.Children.Add(orderCard);
 
-        _events.IsReadOnly = true;
-        _events.AcceptsReturn = true;
-        _events.TextWrapping = TextWrapping.Wrap;
-        _events.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         _events.Background = Brush("#111A2A");
         _events.Foreground = Brush("#D7E0F2");
         _events.BorderThickness = new Thickness(0);
@@ -155,107 +167,149 @@ public sealed class AdminWindow : Window
         _orders.CanUserAddRows = false;
         _orders.SelectionMode = DataGridSelectionMode.Single;
         _orders.HeadersVisibility = DataGridHeadersVisibility.Column;
-        _orders.Columns.Add(new DataGridTextColumn { Header = "Код покупателя", Binding = new Binding(nameof(OrderDto.CustomerCode)), Width = 135 });
+        _orders.Columns.Add(new DataGridTextColumn { Header = "Код покупателя", Binding = new Binding(nameof(OrderDto.CustomerCode)), Width = 140 });
         _orders.Columns.Add(new DataGridTextColumn { Header = "Товар", Binding = new Binding(nameof(OrderDto.ItemName)), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
-        _orders.Columns.Add(new DataGridTextColumn { Header = "Штрихкод", Binding = new Binding(nameof(OrderDto.ParcelCode)), Width = 115 });
+        _orders.Columns.Add(new DataGridTextColumn { Header = "Штрихкод", Binding = new Binding(nameof(OrderDto.ParcelCode)), Width = 120 });
         _orders.Columns.Add(new DataGridTextColumn { Header = "Ячейка", Binding = new Binding(nameof(OrderDto.Cell)), Width = 75 });
-        _orders.Columns.Add(new DataGridTextColumn { Header = "Статус", Binding = new Binding(nameof(OrderDto.Status)), Width = 145 });
+        _orders.Columns.Add(new DataGridTextColumn { Header = "Статус", Binding = new Binding(nameof(OrderDto.Status)), Width = 150 });
     }
 
-    private void CreateOrder()
+    private async Task ConnectAsync()
     {
-        var result = _store.Create(new CreateOrderRequest(
-            _itemName.Text,
-            _parcelCode.Text,
-            _cell.Text,
-            _oversized.IsChecked == true,
-            _payment.SelectedItem?.ToString() ?? "После получения"));
-
-        _message.Text = result.Ok && result.Order is not null
-            ? $"Заказ создан. Код покупателя: {result.Order.CustomerCode}\nШтрихкод коробки: {result.Order.ParcelCode}"
-            : result.Message;
-        RefreshData();
+        try
+        {
+            var healthUrl = BaseUrl() + "/api/health";
+            using var health = await _http.GetAsync(healthUrl);
+            health.EnsureSuccessStatusCode();
+            await RefreshDataAsync(true);
+            _connection.Text = "Сервер доступен · подключение проверено";
+            _timer.Start();
+        }
+        catch (Exception ex)
+        {
+            _connection.Text = "Нет подключения к серверу";
+            _message.Text = "Не удалось подключиться: " + ex.Message;
+        }
     }
 
-    private void ConfirmSelected()
+    private async Task CreateOrderAsync()
     {
-        if (_orders.SelectedItem is not OrderDto order) { _message.Text = "Выберите заказ в таблице."; return; }
-        var result = _store.ConfirmByOperator(order.Id);
-        _message.Text = result.Message;
-        RefreshData();
+        try
+        {
+            var result = await SendAsync<ApiMessage>("/api/orders", HttpMethod.Post,
+                new CreateOrderRequest(_itemName.Text, _parcelCode.Text, _cell.Text,
+                    _oversized.IsChecked == true, _payment.SelectedItem?.ToString() ?? "После получения"));
+            _message.Text = result.Order is null
+                ? result.Message
+                : $"{result.Message}\nКод покупателя: {result.Order.CustomerCode}\nШтрихкод посылки: {result.Order.ParcelCode}";
+            await RefreshDataAsync(false);
+        }
+        catch (Exception ex) { _message.Text = "Ошибка создания заказа: " + ex.Message; }
     }
 
-    private void ManualSelected()
+    private async Task ConfirmSelectedAsync()
     {
-        if (_orders.SelectedItem is not OrderDto order) { _message.Text = "Выберите заказ в таблице."; return; }
-        var result = _store.ManualRelease(order.Id);
-        _message.Text = result.Message;
-        RefreshData();
+        if (_orders.SelectedItem is not OrderDto order) { _message.Text = "Выбери заказ в таблице."; return; }
+        try
+        {
+            var result = await SendAsync<ApiMessage>($"/api/orders/{order.Id}/operator-confirm", HttpMethod.Post);
+            _message.Text = result.Message;
+            await RefreshDataAsync(false);
+        }
+        catch (Exception ex) { _message.Text = ex.Message; }
     }
 
-    private void RefreshData()
+    private async Task ManualSelectedAsync()
     {
-        _orders.ItemsSource = _store.GetOrders();
-        _events.Text = string.Join(Environment.NewLine, _store.GetEvents().Select(e => $"[{e.Time:HH:mm:ss}] [{e.Level}] {e.Message}"));
+        if (_orders.SelectedItem is not OrderDto order) { _message.Text = "Выбери заказ в таблице."; return; }
+        var answer = MessageBox.Show(
+            "Ручная выдача разрешена только после физической проверки товара сотрудником. Продолжить?",
+            "Подтверждение ручной выдачи", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+        if (answer != MessageBoxResult.Yes) return;
+        try
+        {
+            var result = await SendAsync<ApiMessage>($"/api/orders/{order.Id}/manual-release", HttpMethod.Post);
+            _message.Text = result.Message;
+            await RefreshDataAsync(false);
+        }
+        catch (Exception ex) { _message.Text = ex.Message; }
+    }
+
+    private async Task RefreshDataAsync(bool showErrors)
+    {
+        if (_refreshBusy || string.IsNullOrWhiteSpace(_key.Text)) return;
+        _refreshBusy = true;
+        try
+        {
+            var orders = await SendAsync<List<OrderDto>>("/api/orders", HttpMethod.Get);
+            _orders.ItemsSource = orders;
+            var events = await SendAsync<List<EventDto>>("/api/events", HttpMethod.Get);
+            _events.Text = string.Join(Environment.NewLine,
+                events.Select(e => $"[{e.Time:HH:mm:ss}] [{e.Level}] {e.Message}"));
+        }
+        catch (Exception ex)
+        {
+            if (showErrors) _message.Text = "Ошибка обновления: " + ex.Message;
+            _connection.Text = "Сервер недоступен или неверный ключ";
+        }
+        finally { _refreshBusy = false; }
+    }
+
+    private string BaseUrl()
+    {
+        var value = _apiUrl.Text.Trim().TrimEnd('/');
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            throw new InvalidOperationException("Укажи корректный адрес сервера.");
+        return value;
+    }
+
+    private async Task<T> SendAsync<T>(string path, HttpMethod method, object? payload = null)
+    {
+        using var request = new HttpRequestMessage(method, BaseUrl() + path);
+        request.Headers.TryAddWithoutValidation("X-AutoPVZ-Key", _key.Text.Trim());
+        if (payload is not null) request.Content = JsonContent.Create(payload);
+        using var response = await _http.SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+        if (!response.IsSuccessStatusCode)
+        {
+            try
+            {
+                var error = JsonSerializer.Deserialize<ApiMessage>(body, _json);
+                throw new InvalidOperationException(error?.Message ?? $"Ошибка сервера: {(int)response.StatusCode}");
+            }
+            catch (JsonException)
+            {
+                throw new InvalidOperationException($"Ошибка сервера: {(int)response.StatusCode} {response.ReasonPhrase}");
+            }
+        }
+        return JsonSerializer.Deserialize<T>(body, _json)
+            ?? throw new InvalidOperationException("Сервер вернул пустой ответ.");
     }
 
     private static Border Card(UIElement child) => new()
     {
-        Child = child,
-        Background = Brushes.White,
-        CornerRadius = new CornerRadius(12),
-        Padding = new Thickness(16),
-        BorderBrush = Brush("#E0E5EE"),
-        BorderThickness = new Thickness(1)
+        Child = child, Background = Brushes.White, CornerRadius = new CornerRadius(12),
+        Padding = new Thickness(16), BorderBrush = Brush("#E0E5EE"), BorderThickness = new Thickness(1)
     };
-
     private static TextBlock Heading(string text) => new()
     {
-        Text = text,
-        FontSize = 18,
-        FontWeight = FontWeights.Bold,
-        Foreground = Brush("#172238"),
-        Margin = new Thickness(0, 0, 0, 12)
+        Text = text, FontSize = 18, FontWeight = FontWeights.Bold,
+        Foreground = Brush("#172238"), Margin = new Thickness(0, 0, 0, 12)
     };
-
     private static TextBlock Label(string text) => new()
     {
-        Text = text,
-        Foreground = Brush("#586579"),
-        Margin = new Thickness(0, 7, 0, 0)
+        Text = text, Foreground = Brush("#586579"), Margin = new Thickness(0, 7, 0, 0)
     };
-
     private static Button Button(string text) => new()
     {
-        Content = text,
-        Padding = new Thickness(12, 8, 12, 8),
-        Margin = new Thickness(0, 4, 0, 4),
-        Background = Brush("#E9EEF8"),
-        Foreground = Brush("#172238"),
-        BorderThickness = new Thickness(0),
-        Cursor = System.Windows.Input.Cursors.Hand
+        Content = text, Padding = new Thickness(12, 8, 12, 8), Margin = new Thickness(0, 4, 0, 4),
+        Background = Brush("#E9EEF8"), Foreground = Brush("#172238"),
+        BorderThickness = new Thickness(0), Cursor = System.Windows.Input.Cursors.Hand
     };
-
     private static void StyleField(TextBox box)
     {
-        box.Height = 34;
-        box.Padding = new Thickness(8, 5, 8, 5);
-        box.Margin = new Thickness(0, 4, 0, 7);
+        box.Height = 34; box.Padding = new Thickness(8, 5, 8, 5); box.Margin = new Thickness(0, 4, 0, 7);
     }
-
-    private static SolidColorBrush Brush(string hex) =>
-        new((Color)ColorConverter.ConvertFromString(hex));
-
-    private static string GetLanIp()
-    {
-        try
-        {
-            foreach (var network in NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up))
-            foreach (var address in network.GetIPProperties().UnicastAddresses)
-                if (address.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(address.Address))
-                    return address.Address.ToString();
-        }
-        catch { }
-        return "127.0.0.1";
-    }
+    private static SolidColorBrush Brush(string hex) => new((Color)ColorConverter.ConvertFromString(hex));
 }
