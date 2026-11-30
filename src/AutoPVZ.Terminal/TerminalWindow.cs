@@ -172,6 +172,7 @@ public sealed class TerminalWindow : Window
                 _status.Text = "Ожидается контрольное сканирование посылки.";
                 _complete.IsEnabled = false;
                 _reject.IsEnabled = false;
+                _poll.Start();
             }
             else if (_current.Status == "Retrieving")
             {
