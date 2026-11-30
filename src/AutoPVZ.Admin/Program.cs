@@ -50,9 +50,11 @@ public static class Program
         api.MapGet("/api/events", (DemoStore s) => Results.Ok(s.GetEvents()));
         api.MapGet("/api/orders/{id}", (string id, DemoStore s) =>
         {
+            IResult result;
             var order = s.GetOrder(id);
-            if (order is null) return Results.NotFound();
-            return Results.Ok(order);
+            if (order is null) result = Results.NotFound();
+            else result = Results.Ok(order);
+            return result;
         });
         api.MapPost("/api/orders", (CreateOrderRequest request, DemoStore s) =>
         {
